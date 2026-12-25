@@ -77,6 +77,20 @@ describe('MonitoringStack', () => {
     });
   });
 
+  it('再試行も尽きた知らせは SQS（14 日残す）に送る', () => {
+    template.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'sotetsu-lab-v3-prod-monitoring-discord-notifier-failed-queue',
+      MessageRetentionPeriod: 1209600,
+    });
+    const queues = template.findResources('AWS::SQS::Queue');
+    const [queueId] = Object.keys(queues);
+    template.hasResourceProperties('AWS::Lambda::EventInvokeConfig', {
+      DestinationConfig: {
+        OnFailure: { Destination: { 'Fn::GetAtt': [queueId, 'Arn'] } },
+      },
+    });
+  });
+
   it('ARN を SSM に書く', () => {
     template.hasResourceProperties('AWS::SSM::Parameter', {
       Name: 'sotetsu-lab-v3-prod-monitoring-alarm-topic-arn',

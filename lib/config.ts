@@ -11,6 +11,8 @@ export interface ResourceNames {
   webhookUrlParameter: string;
   /** トピックの ARN。各アプリの serverless.ts が `${ssm:...}` で読む */
   alarmTopicArnParameter: string;
+  /** 転送 Lambda の非同期の再試行も尽きた知らせを置く SQS */
+  discordNotifierFailedQueue: string;
 }
 
 export interface MonitoringConfig {
@@ -31,6 +33,7 @@ function resourceNames(stage: Stage): ResourceNames {
     dependenciesLayer: `${prefix}-dependencies-layer`,
     webhookUrlParameter: `${prefix}-discord-webhook-url`,
     alarmTopicArnParameter: `${prefix}-alarm-topic-arn`,
+    discordNotifierFailedQueue: `${prefix}-discord-notifier-failed-queue`,
   };
 }
 

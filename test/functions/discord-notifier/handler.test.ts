@@ -25,9 +25,20 @@ function event(...states: string[]): SNSEvent {
 function setup(res: () => Response = () => new Response(null, { status: 204 })) {
   const getWebhookUrl = vi.fn(async () => 'https://discord.example/webhook');
   const post = vi.fn(async () => res());
-  const handler = createHandler({ getWebhookUrl, post: post as unknown as typeof fetch });
-  return { getWebhookUrl, post, handler };
+  const sleep = vi.fn(async (_ms: number) => {});
+  const handler = createHandler({ getWebhookUrl, post: post as unknown as typeof fetch, sleep });
+  return { getWebhookUrl, post, sleep, handler };
 }
+
+/** 決まった順に応答を返す（尽きたら 204） */
+function sequence(...responses: (() => Response)[]): () => Response {
+  return () => (responses.shift() ?? (() => new Response(null, { status: 204 })))();
+}
+
+const tooMany =
+  (body: object | string = { retry_after: 1.5 }, headers: Record<string, string> = {}) =>
+  () =>
+    new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 429, headers });
 
 describe('createHandler', () => {
   it('レコードごとに Webhook に POST する', async () => {
@@ -50,6 +61,43 @@ describe('createHandler', () => {
   it('Discord が 2xx 以外ならエラーで終わる', async () => {
     const { handler } = setup(() => new Response('', { status: 429 }));
     await expect(handler(event('ALARM'))).rejects.toThrow(/429/);
+  });
+
+  it('429 なら retry_after（秒）だけ待って 1 回だけ送り直す', async () => {
+    const { post, sleep, handler } = setup(sequence(tooMany({ retry_after: 1.5 })));
+    await handler(event('ALARM'));
+    expect(sleep).toHaveBeenCalledWith(1500);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('本文に retry_after が無ければ Retry-After の見出し、それも無ければ 1 秒待つ', async () => {
+    const header = setup(sequence(tooMany('', { 'retry-after': '2' })));
+    await header.handler(event('ALARM'));
+    expect(header.sleep).toHaveBeenCalledWith(2000);
+
+    const none = setup(sequence(tooMany('')));
+    await none.handler(event('ALARM'));
+    expect(none.sleep).toHaveBeenCalledWith(1000);
+  });
+
+  it('送り直しも 429 ならエラーで終わる（送り直しは 1 回だけ）', async () => {
+    const { post, handler } = setup(sequence(tooMany(), tooMany()));
+    await expect(handler(event('ALARM'))).rejects.toThrow(/429/);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('待ちが 5 秒を超える 429 は待たずにエラーで終わる（Lambda の再試行に任せる）', async () => {
+    const { post, sleep, handler } = setup(sequence(tooMany({ retry_after: 30 })));
+    await expect(handler(event('ALARM'))).rejects.toThrow(/429/);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('429 以外の失敗は送り直さない', async () => {
+    const { post, sleep, handler } = setup(sequence(() => new Response('', { status: 500 })));
+    await expect(handler(event('ALARM'))).rejects.toThrow(/500/);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('Webhook URL は 1 回だけ読む', async () => {

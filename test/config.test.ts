@@ -29,6 +29,7 @@ describe('loadConfig', () => {
         dependenciesLayer: 'sotetsu-lab-v3-prod-monitoring-dependencies-layer',
         webhookUrlParameter: 'sotetsu-lab-v3-prod-monitoring-discord-webhook-url',
         alarmTopicArnParameter: 'sotetsu-lab-v3-prod-monitoring-alarm-topic-arn',
+        discordNotifierFailedQueue: 'sotetsu-lab-v3-prod-monitoring-discord-notifier-failed-queue',
       },
     });
   });
