@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import { Duration, RemovalPolicy, Stack, StackProps, Tags } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { TypeScriptCode } from '@mrgrain/cdk-esbuild';
 import { Construct } from 'constructs';
@@ -39,6 +41,12 @@ export class MonitoringStack extends Stack {
       layerVersionName: names.dependenciesLayer,
     });
 
+    // 非同期の再試行（既定 2 回）も尽きた知らせは捨てずにここへ置く。あとから aws sqs receive-message で拾える
+    const failedQueue = new sqs.Queue(this, 'DiscordNotifierFailedQueue', {
+      queueName: names.discordNotifierFailedQueue,
+      retentionPeriod: Duration.days(14),
+    });
+
     const notifier = new lambda.Function(this, 'DiscordNotifier', {
       functionName: names.discordNotifierFunction,
       runtime: lambda.Runtime.NODEJS_24_X,
@@ -56,6 +64,7 @@ export class MonitoringStack extends Stack {
       }),
       timeout: Duration.seconds(10),
       memorySize: 256,
+      onFailure: new destinations.SqsDestination(failedQueue),
       logGroup,
       environment: {
         WEBHOOK_URL_PARAMETER_NAME: names.webhookUrlParameter,
